@@ -48,7 +48,12 @@ I decided to use the following variables because they would influence the averag
 
 # Part 3: Decoding the Model
 
-We now want to test the significance of the interaction term between route type and if the hike has views. 
+We now want to test the significance of the interaction term between route type and if the hike has views. This is the following interaction plot:
+```{r}
+library(emmeans)
+
+emmip(trail_model, has_views ~ route_type)
+```
 
 ```{r}
 library(car)
