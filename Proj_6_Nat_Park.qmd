@@ -2,8 +2,8 @@
 title: "National Park Ratings!"
 subtitle: Nicole Hales
 format: html
-html:
-  embed-resources: true
+  html:
+    embed-resources: true
 ---
 
 # Part 1: Introduction
