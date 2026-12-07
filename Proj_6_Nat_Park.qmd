@@ -1,0 +1,140 @@
+---
+title: "National Park Ratings!"
+subtitle: Nicole Hales
+format: html
+---
+
+# Part 1: Introduction
+
+Welcome hikers! As you probably know, exploring a national park is a beautiful way to travel, get outside, and enjoy the nature around you! We can use data to find out which National Parks to prioritize visiting. As an outdoor enthuiest and blogger, I'm excited to share my findings!
+
+We found that the type of route coupled with the views on the trail attract the most people, and get the highest ratings! Other important features are waterfalls and wildlife. Note that the effect of the views on ratings vary by route type. Because of this interaction, we accounted for this in the following analysis!
+
+When we did our rankings, we found that the Fort Pickens National Park was in the lead for the highest ratings! See the following analysis for details!
+
+
+# Part 2: Model Specification and Interaction Analysis
+```{r}
+library(tidyverse)
+library(vroom)
+library(jsonlite)
+
+all_trails <- fromJSON("all_trails.json")
+
+all_trails <- all_trails %>%
+  mutate(
+    length_miles = length_meters / 1609.34,
+    elevation_gain_feet = elevation_gain_meters * 3.28084
+  )
+
+all_trails <- all_trails %>% 
+    mutate(
+        park_name = factor(park_name),
+        route_type = factor(route_type),
+        difficulty_rating = factor(difficulty_rating),
+        has_waterfall = factor(has_waterfall),
+        has_wildlife = factor(has_wildlife),
+        has_views= factor(has_views))
+
+
+trail_model <- lm(average_rating ~ park_name + length_miles + elevation_gain_feet
++ difficulty_rating + route_type * has_views + has_waterfall + has_wildlife , data = all_trails)
+```
+I decided to use the following variables because they would influence the average rating. For example, the distance and elevation, along with the difficulty may impact how a hiker would experience the trail. Also, having a waterfall and wildlife may increase the average rating due to the beauty of the trail. The term (route_type * has_views) encompasses route_type + has_views + route_type:has_views. We want to look at the interaction between these variables since a "boring" route may be rated higher if it has nice views. 
+
+# Part 3: Decoding the Model
+
+We now want to test the significance of the interaction term between route type and if the hike has views. 
+
+```{r}
+library(car)
+
+car::Anova(trail_model, type = 2)
+```
+
+The interaction term (route_type:has_views) has a p-value of 0.05078. At the $\alpha = 0.05 $ level, we can not conclude statistical signficiance. In other words, there is evidence that there is no interaction effect. Thus, the route type and views as independent enough in terms of their influence on average rating. 
+
+```{r}
+library(emmeans)
+route_emmeans <- emmeans(
+  trail_model,
+  specs = ~ route_type
+)
+route_emmeans
+```
+The emmean results, with loop: 4.25> 4.10: out and back, show that the loop route as a structural advantage over the out and back route. 
+
+```{r}
+emmeans(trail_model,
+    pairwise ~ route_type,
+    adjust = "tukey") 
+```
+For this test, we were looking at if there was statistical significance between route types. If we look at the loop - out and back row, we see that there is a p-value of 0.0319. At the $\alpha = 0.05 $ level, we can conclude statistical significance and say that there is evidence that the loop route has a better average rating than the out and back route. We used a Tukey adjustment. 
+
+Between the loop and out and back route type, it seems like the loop route is the crowd favorite. 
+
+```{r}
+broom::tidy(trail_model) %>%
+  filter(term == "has_waterfallTRUE")
+
+broom::tidy(trail_model) %>%
+  filter(term == "has_wildlifeTRUE")
+```
+The has_waterfallTRUE variable has a coefficient of 0.209. Holding all other variables constant, we can say that we expect the presence of a waterfall on the hike to increase the rating by about 0.209 points. The has_wildlifeTRUE variable has a coefficient of 0.125. Holding all other variables constant, we can say that we expect the presence of wildlife on the hike to increase the rating by about 0.125 points. 
+
+```{r}
+levels(all_trails$route_type)
+
+view_comps<-emmeans(
+  trail_model,
+  specs = pairwise ~ has_views | route_type
+)
+
+view_comps$contrasts
+
+```
+
+For loop routes, and holding all else constant, we would expect that a route with views would increase the ratings by about 0.0145. For out and back routes, and holding all else constant, we would expect that a route with views would increase the ratings by about 0.2308. For point to point routes, and holding all else constant, we would expect that a route without views would increase the ratings by about 0.21.
+
+From the above analysis, we can conclude that an out and back route with views has the largest influence on a "good hike" in the eyes of the hiker.
+
+# Part 4: Leveling the Playing Field
+
+We want to put all the national parks on equal statistical footing so that one park doesn't seem more inflated than another. This could happen if the trail types and factors weren't taken into account. 
+
+```{r}
+library(emmeans)
+park_emmeans<-emmeans(trail_model, ~ park_name) 
+ranked_table <- park_emmeans %>%
+  as.data.frame() %>%
+  arrange(desc(emmean))
+
+knitr::kable(ranked_table)
+
+```
+The method above, where we calculate the estimated marginal means for each park, is beneficial because it mathematically holds the other variables constant. First, we extract the marginal means, which is stored as the "park_emmeans". Then, using a data frame and the knitr function, we can see the average ratings of the national parks from highest to lowest. As far as trail experience, it seems like Fort Pickens National Park has the highest ratings for hikers. These ratings controll all other factors, so it seems like Fort Pickens is the gold standard!
+
+# Part 5: Assumption Testing
+
+We want to make sure that our model is valid to use! For this, we want to check the LINE assumptions (linearity, independence of observations, normality of residuals, and equal spread). Below, we will generate the plots that will help us assess this. 
+
+```{r}
+library(ggplot2)
+
+# Linearity
+library("car")
+car::avPlots(trail_model)
+
+#Normality
+model_diagnostic_info <- broom::augment(trail_model)
+ggplot(data=model_diagnostic_info, aes(x=.resid)) +
+    geom_density()
+
+# Equal Spread
+model_diagnostic_info <- broom::augment(trail_model)
+    ggplot(data=model_diagnostic_info,
+    aes(x=.fitted, y=.resid)) +
+    geom_point()
+
+```
+For the linearity assumption, note that the categorical variables (including each park name) are not meaningfu. For our quantitative variables, it seems like the plots have a strong form. This would raise caution for this assumption. For the normality of residuals assumption, the density plot is quite left skewed. This would raise caution for the assumption. Also, for the equal spread plot, there is a clear form in the residuals. This means that the points may not be equally spread. As far as independence between observations, each rating may be dependent if a bunch of people from the same group all rated based on their experience. The other hikers may potentially influence the other hikers ratings. Overall, there are many problems in the assumptions. This may make readers less confident in their findings.
